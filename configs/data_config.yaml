@@ -1,0 +1,15 @@
+bidding_zone: "NL"
+timezone_local: "Europe/Amsterdam"
+storage_tz: "UTC"
+gate_closure_hour_cet: 12
+tennet_rate_limit_rpm: 4
+tennet_daily_cap: 20
+raw_dir: "data/raw"
+processed_dir: "data/processed"
+train_days: 120
+val_days: 30
+test_days: 30
+quick_train_days: 30
+quick_val_days: 10
+quick_test_days: 10
+random_seed: 42

@@ -1,0 +1,8 @@
+horizon_ptus: 96
+solver: "HIGHS"
+n_scenarios: 5
+cvar_alpha: 0.90
+cvar_weight_lambda: 0.25
+max_imbalance_fraction: 0.50
+heuristic_charge_ptus: 8
+heuristic_discharge_ptus: 8

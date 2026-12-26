@@ -1,0 +1,14 @@
+quantiles:
+  - 0.10
+  - 0.50
+  - 0.90
+conformal_alpha: 0.10
+lgbm_params:
+  n_estimators: 250
+  learning_rate: 0.05
+  num_leaves: 31
+  min_child_samples: 20
+  subsample: 0.8
+  colsample_bytree: 0.8
+  random_state: 42
+quick_n_estimators: 50
