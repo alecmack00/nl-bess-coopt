@@ -220,6 +220,7 @@ class ImbalanceRegimeForecaster:
         da_preds: dict[str, np.ndarray],
         imb_preds: dict[str, np.ndarray],
         n_scenarios: int = 5,
+        horizon_decay: float | None = None,
     ) -> PriceScenarios:
         """Build S discrete price scenarios incorporating dual-pricing risk P(state==2).
 
@@ -242,11 +243,21 @@ class ImbalanceRegimeForecaster:
                 f"Expected state_probs shape ({horizon}, 4), got {state_probs.shape}."
             )
 
+        if horizon_decay is not None:
+            decay = np.power(float(horizon_decay), np.arange(horizon, dtype=np.float64))
+            sp_lo = sp_lo * decay
+            sp_mid = sp_mid * decay
+            sp_hi = sp_hi * decay
+
         weights, levels = _scenario_weights_and_levels(n_scenarios)
+        p_down = np.clip(state_probs[:, 0], 0.0, 1.0)
+        p_up = np.clip(state_probs[:, 2], 0.0, 1.0)
         p_dual = np.clip(state_probs[:, 3], 0.0, 1.0)
-        # Expected half-wedge between shortage and surplus prices driven by dual-price risk
+        # Asymmetric dual-pricing and regime-uncertainty wedge:
+        # strictly preserves shortage_prices >= surplus_prices everywhere.
         spread_width = np.maximum(sp_hi - sp_lo, 20.0)
-        half_wedge = p_dual * 0.35 * spread_width
+        up_wedge = p_dual * (0.60 * spread_width + 20.0) + (1.0 - p_down) * 12.0
+        down_wedge = p_dual * (0.45 * spread_width + 10.0) + (1.0 - p_up) * 12.0
 
         da_mat = np.empty((n_scenarios, horizon), dtype=np.float64)
         shortage_mat = np.empty((n_scenarios, horizon), dtype=np.float64)
@@ -257,8 +268,8 @@ class ImbalanceRegimeForecaster:
             spread_s = _interpolate_quantile(sp_lo, sp_mid, sp_hi, float(level))
             mid_imb_s = da_s + spread_s
             da_mat[s_idx] = da_s
-            shortage_mat[s_idx] = mid_imb_s + half_wedge
-            surplus_mat[s_idx] = mid_imb_s - half_wedge
+            shortage_mat[s_idx] = mid_imb_s + up_wedge
+            surplus_mat[s_idx] = mid_imb_s - down_wedge
 
         return PriceScenarios(
             da_prices=da_mat,

@@ -1,0 +1,5 @@
+strategy,total_net_pnl_eur,annualized_eur_per_mw_yr,capture_rate_pct,daily_sharpe,daily_sortino,max_drawdown_eur,avg_daily_cycles,avg_solver_ms,conformal_coverage_pct,mean_pinball_loss
+Perfect_Foresight_Oracle,64965.0,237122.24,100.0,57.396,57.396,1342.53,1.275,11.991,89.48,4.0577
+Deterministic_DA_MILP,5330.93,19457.9,8.21,23.342,156.873,2120.1,0.94,11.287,89.48,4.0577
+Stochastic_CoOpt_MPC,5117.64,18679.4,7.88,24.475,218.522,1862.83,0.917,16.643,89.48,4.0577
+Heuristic_Baseline,4826.45,17616.56,7.43,21.117,100.629,2113.81,0.901,0.224,89.48,4.0577
