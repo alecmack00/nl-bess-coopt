@@ -1,0 +1,47 @@
+services:
+  mlflow:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: nl-bess-coopt-mlflow
+    ports:
+      - "5001:5001"
+    environment:
+      - KMP_DUPLICATE_LIB_OK=TRUE
+      - OMP_NUM_THREADS=2
+    volumes:
+      - ./data/mlflow:/app/data/mlflow
+    command: >
+      mlflow server
+      --backend-store-uri sqlite:///data/mlflow/mlruns.db
+      --default-artifact-root /app/data/mlflow/artifacts
+      --host 0.0.0.0
+      --port 5001
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5001/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  dashboard:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: nl-bess-coopt-dashboard
+    ports:
+      - "8501:8501"
+    environment:
+      - KMP_DUPLICATE_LIB_OK=TRUE
+      - OMP_NUM_THREADS=2
+      - MLFLOW_TRACKING_URI=http://mlflow:5001
+    volumes:
+      - ./data:/app/data
+      - ./models:/app/models
+    depends_on:
+      mlflow:
+        condition: service_healthy
+    command: >
+      streamlit run dashboard/app.py
+      --server.port=8501
+      --server.address=0.0.0.0
