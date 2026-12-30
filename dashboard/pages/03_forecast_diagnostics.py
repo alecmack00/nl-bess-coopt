@@ -2,13 +2,20 @@
 
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
 import numpy as np
 import plotly.graph_objects as go
 import polars as pl
 import streamlit as st
 from sklearn.metrics import confusion_matrix
 
-from dashboard.app import load_forecast_diagnostics
+from dashboard.app import apply_professional_theme, load_forecast_diagnostics
 from src.backtest.metrics import pinball_loss
 from src.forecasting.conformal import SplitConformalQuantileCalibrator
 from src.forecasting.imbalance_model import CANONICAL_REG_STATES
@@ -37,8 +44,8 @@ def build_da_fan_chart(diag_df: pl.DataFrame) -> go.Figure:
             mode="lines",
             line={"width": 0},
             fill="tonexty",
-            fillcolor="rgba(31, 119, 180, 0.22)",
-            name="Calibrated CQR Band [q10_cal, q90_cal]",
+            fillcolor="rgba(15, 118, 110, 0.20)",
+            name="Calibrated 90% CQR Band [q10_cal, q90_cal]",
         )
     )
     fig.add_trace(
@@ -47,7 +54,7 @@ def build_da_fan_chart(diag_df: pl.DataFrame) -> go.Figure:
             y=ordered["q50"].to_list(),
             mode="lines",
             name="Forecast Median (q50)",
-            line={"color": "#1f77b4", "width": 1.8},
+            line={"color": "#0f766e", "width": 2.0},
         )
     )
     fig.add_trace(
@@ -56,15 +63,19 @@ def build_da_fan_chart(diag_df: pl.DataFrame) -> go.Figure:
             y=ordered["price_da"].to_list(),
             mode="lines",
             name="Actual DA Price",
-            line={"color": "#111111", "width": 1.4, "dash": "dot"},
+            line={"color": "#0f172a", "width": 1.6, "dash": "dot"},
         )
     )
     fig.update_layout(
+        template="plotly_white",
         title="Day-Ahead Price Forecast Fan Chart (Conformal Calibrated 90% Band)",
         xaxis_title="UTC Timestamp",
         yaxis_title="EUR / MWh",
         hovermode="x unified",
+        xaxis={"gridcolor": "#e2e8f0"},
+        yaxis={"gridcolor": "#e2e8f0"},
         legend={"orientation": "h", "yanchor": "bottom", "y": 1.02, "x": 0.0},
+        height=400,
         margin={"l": 50, "r": 20, "t": 70, "b": 40},
     )
     return fig
@@ -76,24 +87,59 @@ def build_reg_state_confusion_figure(diag_df: pl.DataFrame) -> go.Figure:
     y_pred = diag_df["pred_state"].to_numpy().astype(np.int64)
     labels = list(CANONICAL_REG_STATES)
     cm = confusion_matrix(y_true, y_pred, labels=labels)
-    label_strs = [f"State {s:+d}" if s != 0 else "State 0" for s in labels]
+    label_strs = [
+        "State -1 (Surplus)",
+        "State 0 (Balanced)",
+        "State +1 (Shortage)",
+        "State 2 (Dual)",
+    ]
 
     fig = go.Figure(
         data=go.Heatmap(
             z=cm,
             x=label_strs,
             y=label_strs,
-            colorscale="Blues",
+            colorscale="Teal",
             text=cm,
             texttemplate="%{text}",
             hovertemplate="Actual: %{y}<br>Predicted: %{x}<br>Count: %{z}<extra></extra>",
         )
     )
     fig.update_layout(
-        title="TenneT Regulation-State Confusion Matrix (Test Split)",
+        template="plotly_white",
+        title="TenneT Regulation-State Confusion Matrix",
         xaxis_title="Predicted State",
         yaxis_title="Actual State",
+        height=390,
         margin={"l": 60, "r": 20, "t": 60, "b": 50},
+    )
+    return fig
+
+
+def build_pinball_bar_figure(
+    p10: float,
+    p50: float,
+    p90: float,
+    mean_pb: float,
+) -> go.Figure:
+    """Create clean bar chart comparing quantile pinball losses."""
+    fig = go.Figure(
+        go.Bar(
+            x=["q10 (Lower)", "q50 (Median)", "q90 (Upper)", "Mean Pinball"],
+            y=[p10, p50, p90, mean_pb],
+            marker_color=["#0f766e", "#1d4ed8", "#0f766e", "#334155"],
+            text=[f"{v:.2f}" for v in (p10, p50, p90, mean_pb)],
+            textposition="outside",
+        )
+    )
+    max_v = max(p10, p50, p90, mean_pb, 1.0)
+    fig.update_layout(
+        template="plotly_white",
+        title="Day-Ahead Quantile Pinball Loss (EUR/MWh)",
+        yaxis_title="Pinball Loss (EUR/MWh)",
+        yaxis={"range": [0, max_v * 1.25], "gridcolor": "#e2e8f0"},
+        height=390,
+        margin={"l": 50, "r": 20, "t": 60, "b": 50},
     )
     return fig
 
@@ -104,7 +150,12 @@ def render() -> None:
         page_title="Forecast Diagnostics | nl-bess-coopt",
         layout="wide",
     )
+    apply_professional_theme()
+
     st.title("Probabilistic Forecast Diagnostics")
+    st.caption(
+        "Split Conformalized Quantile Regression (CQR) calibration and TenneT regulation-state classification."
+    )
 
     diag_df = load_forecast_diagnostics()
     if diag_df is None or diag_df.is_empty():
@@ -127,11 +178,13 @@ def render() -> None:
     )
 
     c1, c2, c3, c4, c5 = st.columns(5)
-    c1.metric("Conformal Coverage", f"{cov_pct:.2f}%")
-    c2.metric("Mean Pinball Loss", f"{mean_pb:.4f}")
-    c3.metric("Pinball q10", f"{p10:.4f}")
-    c4.metric("Pinball q50", f"{p50:.4f}")
-    c5.metric("Pinball q90", f"{p90:.4f}")
+    c1.metric(
+        "Conformal Coverage", f"{cov_pct:.2f}%", delta="Target 90.0%", delta_color="off"
+    )
+    c2.metric("Mean Pinball Loss", f"{mean_pb:.3f}")
+    c3.metric("Pinball q10", f"{p10:.3f}")
+    c4.metric("Pinball q50", f"{p50:.3f}")
+    c5.metric("Pinball q90", f"{p90:.3f}")
 
     dates = diag_df["delivery_date_local"].unique().sort().to_list()
     if len(dates) >= 2:
@@ -148,10 +201,18 @@ def render() -> None:
         fan_df = diag_df
 
     st.plotly_chart(build_da_fan_chart(fan_df), use_container_width=True)
-    st.plotly_chart(
-        build_reg_state_confusion_figure(diag_df),
-        use_container_width=True,
-    )
+
+    col_left, col_right = st.columns([1.25, 1.0])
+    with col_left:
+        st.plotly_chart(
+            build_reg_state_confusion_figure(diag_df),
+            use_container_width=True,
+        )
+    with col_right:
+        st.plotly_chart(
+            build_pinball_bar_figure(p10, p50, p90, mean_pb),
+            use_container_width=True,
+        )
 
 
 if __name__ == "__main__":

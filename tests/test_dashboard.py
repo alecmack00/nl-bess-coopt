@@ -8,8 +8,12 @@ from pathlib import Path
 
 import plotly.graph_objects as go
 import polars as pl
+from streamlit.testing.v1 import AppTest
 
 from dashboard.app import (
+    build_overview_revenue_figure,
+    build_overview_risk_return_figure,
+    format_leaderboard_for_display,
     load_dispatch_traces,
     load_forecast_diagnostics,
     load_leaderboard,
@@ -134,10 +138,29 @@ def test_dashboard_loaders_and_page_builders_with_populated_data(
     p2 = _import_page_module("page_02", pages_dir / "02_dispatch_inspector.py")
     p3 = _import_page_module("page_03", pages_dir / "03_forecast_diagnostics.py")
 
+    assert isinstance(build_overview_revenue_figure(loaded_lb), go.Figure)
+    assert isinstance(build_overview_risk_return_figure(loaded_lb), go.Figure)
+    assert "Net PnL (EUR)" in format_leaderboard_for_display(loaded_lb).columns
     assert isinstance(p1.build_cumulative_pnl_figure(loaded_disp), go.Figure)
     assert isinstance(p1.build_daily_pnl_figure(loaded_disp), go.Figure)
+    assert isinstance(p1.build_pnl_attribution_figure(loaded_disp), go.Figure)
     assert isinstance(
         p2.build_dispatch_figure(loaded_disp, "Stochastic_CoOpt_MPC"), go.Figure
     )
     assert isinstance(p3.build_da_fan_chart(loaded_diag), go.Figure)
     assert isinstance(p3.build_reg_state_confusion_figure(loaded_diag), go.Figure)
+    assert isinstance(p3.build_pinball_bar_figure(3.0, 4.0, 3.5, 3.5), go.Figure)
+
+
+def test_all_streamlit_pages_render_without_exceptions(project_root: Path) -> None:
+    """Execute all 4 Streamlit pages via AppTest and assert zero uncaught exceptions."""
+    page_files = [
+        project_root / "dashboard" / "app.py",
+        project_root / "dashboard" / "pages" / "01_strategy_leaderboard.py",
+        project_root / "dashboard" / "pages" / "02_dispatch_inspector.py",
+        project_root / "dashboard" / "pages" / "03_forecast_diagnostics.py",
+    ]
+    for page_path in page_files:
+        at = AppTest.from_file(str(page_path), default_timeout=15)
+        at.run()
+        assert not at.exception, f"Exception in {page_path.name}: {at.exception}"
