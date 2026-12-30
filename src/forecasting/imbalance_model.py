@@ -130,6 +130,7 @@ class ImbalanceRegimeForecaster:
             if len(unique_states) == 2:
                 clf = lgb.LGBMClassifier(
                     objective="binary",
+                    class_weight="balanced",
                     n_jobs=1,
                     verbose=-1,
                     **lgb_params,
@@ -138,6 +139,7 @@ class ImbalanceRegimeForecaster:
                 clf = lgb.LGBMClassifier(
                     objective="multiclass",
                     num_class=len(unique_states),
+                    class_weight="balanced",
                     n_jobs=1,
                     verbose=-1,
                     **lgb_params,

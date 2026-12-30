@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import tempfile
 from pathlib import Path
@@ -60,15 +61,18 @@ def _plot_cumulative_pnl(dispatch_traces: pl.DataFrame, output_path: Path) -> No
             sub = dispatch_traces.filter(pl.col("strategy") == strat).sort(
                 "timestamp_utc"
             )
+            y_col = (
+                "mtm_equity_eur" if "mtm_equity_eur" in sub.columns else "cum_pnl_eur"
+            )
             ax.plot(
                 sub["timestamp_utc"].to_list(),
-                sub["cum_pnl_eur"].to_numpy(),
+                sub[y_col].to_numpy(),
                 label=strat,
                 linewidth=1.8,
             )
-        ax.set_title("Dutch BESS Co-Optimization: Cumulative Net PnL (EUR)")
+        ax.set_title("Dutch BESS Co-Optimization: Mark-to-Market Equity (EUR)")
         ax.set_xlabel("UTC Timestamp")
-        ax.set_ylabel("Cumulative Net PnL (EUR)")
+        ax.set_ylabel("Mark-to-Market Equity (EUR)")
         ax.grid(True, linestyle="--", alpha=0.4)
         ax.legend(loc="upper left")
         fig.autofmt_xdate()
@@ -109,13 +113,16 @@ def log_backtest_to_mlflow(
         for metric_name, metric_val in results.forecast_kpis.items():
             mlflow.log_metric(f"forecast.{metric_name}", float(metric_val))
 
-        # Log per-strategy trading KPIs
+        # Log per-strategy trading KPIs (skip NaN values such as guarded Sortino)
         for row in results.leaderboard.iter_rows(named=True):
             strat = str(row["strategy"])
             for col_name, col_val in row.items():
                 if col_name == "strategy":
                     continue
-                mlflow.log_metric(f"{strat}.{col_name}", float(col_val))
+                val_f = float(col_val)
+                if math.isnan(val_f) or math.isinf(val_f):
+                    continue
+                mlflow.log_metric(f"{strat}.{col_name}", val_f)
 
         with tempfile.TemporaryDirectory() as tmp_dir:
             tmp_path = Path(tmp_dir)

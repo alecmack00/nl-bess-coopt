@@ -2,6 +2,7 @@
 
 from src.backtest.metrics import (
     compute_forecast_kpis,
+    compute_mtm_equity,
     compute_trading_kpis,
     pinball_loss,
 )
@@ -21,6 +22,7 @@ __all__ = [
     "BacktestResults",
     "PTUSettlement",
     "compute_forecast_kpis",
+    "compute_mtm_equity",
     "compute_ptu_settlement",
     "compute_series_settlement",
     "compute_trading_kpis",

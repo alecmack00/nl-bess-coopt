@@ -1,5 +1,6 @@
-strategy,total_net_pnl_eur,annualized_eur_per_mw_yr,capture_rate_pct,daily_sharpe,daily_sortino,max_drawdown_eur,avg_daily_cycles,avg_solver_ms,conformal_coverage_pct,mean_pinball_loss
-Perfect_Foresight_Oracle,64965.0,237122.24,100.0,57.396,57.396,1342.53,1.275,11.462,89.48,4.0577
-Deterministic_DA_MILP,5330.93,19457.9,8.21,23.342,156.873,2120.1,0.94,11.181,89.48,4.0577
-Stochastic_CoOpt_MPC,5117.64,18679.4,7.88,24.475,218.522,1862.83,0.917,16.598,89.48,4.0577
-Heuristic_Baseline,4826.45,17616.56,7.43,21.117,100.629,2113.81,0.901,0.221,89.48,4.0577
+strategy,total_net_pnl_eur,annualized_eur_per_mw_yr,da_oracle_capture_pct,full_oracle_capture_pct,daily_sharpe,daily_sortino,max_drawdown_eur,avg_daily_cycles,avg_solver_ms,conformal_coverage_pct,mean_pinball_loss,reg_state_2_recall
+Full_CoOpt_Oracle,205943.39,250564.46,504.89,100.0,88.133,NaN,294.83,1.525,12.568,87.95,4.3322,0.1872
+DA_Perfect_Foresight_Oracle,40789.71,49627.48,100.0,19.81,43.565,NaN,399.72,1.59,11.011,87.95,4.3322,0.1872
+Stochastic_CoOpt_MPC,30223.65,36772.1,74.1,14.68,30.599,NaN,826.89,1.156,16.551,87.95,4.3322,0.1872
+Deterministic_DA_MILP,30198.78,36741.85,74.04,14.66,31.154,NaN,826.89,1.154,9.559,87.95,4.3322,0.1872
+Heuristic_Baseline,28397.52,34550.32,69.62,13.79,27.602,NaN,826.89,0.94,0.216,87.95,4.3322,0.1872

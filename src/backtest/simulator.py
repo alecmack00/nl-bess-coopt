@@ -1,4 +1,4 @@
-"""Walk-forward backtest simulator comparing all 4 BESS dispatch strategies."""
+"""Walk-forward backtest simulator comparing all 5 BESS dispatch benchmarks."""
 
 from __future__ import annotations
 
@@ -8,7 +8,11 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 
-from src.backtest.metrics import compute_forecast_kpis, compute_trading_kpis
+from src.backtest.metrics import (
+    compute_forecast_kpis,
+    compute_mtm_equity,
+    compute_trading_kpis,
+)
 from src.backtest.settlement import compute_ptu_settlement
 from src.forecasting.imbalance_model import ImbalanceRegimeForecaster
 from src.optimization.battery_model import BatteryPhysics
@@ -24,13 +28,14 @@ STRATEGY_NAMES: tuple[str, ...] = (
     "Heuristic_Baseline",
     "Deterministic_DA_MILP",
     "Stochastic_CoOpt_MPC",
-    "Perfect_Foresight_Oracle",
+    "DA_Perfect_Foresight_Oracle",
+    "Full_CoOpt_Oracle",
 )
 
 
 @dataclass(frozen=True)
 class BacktestResults:
-    """Outputs of a complete walk-forward evaluation across all 4 strategies."""
+    """Outputs of a complete walk-forward evaluation across all benchmark strategies."""
 
     leaderboard: pl.DataFrame
     dispatch_traces: pl.DataFrame
@@ -50,9 +55,18 @@ def _build_dispatch_frame(
     deg_eur: np.ndarray,
     net_pnl: np.ndarray,
     capacity_mwh: float,
+    soc_init_mwh: float,
 ) -> pl.DataFrame:
     p_phys = p_dis - p_chg
     delta_p = p_phys - p_da
+    cum_pnl = np.cumsum(net_pnl)
+    price_da = test_df["price_da"].to_numpy().astype(np.float64)
+    mtm_equity = compute_mtm_equity(
+        cum_cash_pnl_eur=cum_pnl,
+        soc_mwh=soc_mwh,
+        price_da=price_da,
+        soc_init_mwh=soc_init_mwh,
+    )
     return pl.DataFrame(
         {
             "timestamp_utc": test_df["timestamp_utc"],
@@ -73,7 +87,8 @@ def _build_dispatch_frame(
             "imbalance_revenue_eur": imb_rev,
             "degradation_cost_eur": deg_eur,
             "net_pnl_eur": net_pnl,
-            "cum_pnl_eur": np.cumsum(net_pnl),
+            "cum_pnl_eur": cum_pnl,
+            "mtm_equity_eur": mtm_equity,
         }
     )
 
@@ -131,7 +146,13 @@ def _execute_strategy_trace(
             )
             solver_times_ms.append(plan.solver_ms)
             day_p_da, day_p_chg, day_p_dis = plan.p_da_mw, plan.p_chg_mw, plan.p_dis_mw
-        elif strategy == "Perfect_Foresight_Oracle":
+        elif strategy == "DA_Perfect_Foresight_Oracle":
+            plan = det_milp.solve(
+                realized_da[start_idx:end_idx], init_soc_mwh=state.soc_mwh
+            )
+            solver_times_ms.append(plan.solver_ms)
+            day_p_da, day_p_chg, day_p_dis = plan.p_da_mw, plan.p_chg_mw, plan.p_dis_mw
+        elif strategy == "Full_CoOpt_Oracle":
             plan = oracle.solve(
                 price_da=realized_da[start_idx:end_idx],
                 price_surplus=realized_surp[start_idx:end_idx],
@@ -242,6 +263,7 @@ def _execute_strategy_trace(
         deg_eur=deg_arr,
         net_pnl=net_pnl_arr,
         capacity_mwh=b_cfg.capacity_mwh,
+        soc_init_mwh=b_cfg.soc_init_mwh,
     )
     avg_ms = float(np.mean(solver_times_ms)) if solver_times_ms else 0.0
     return trace_df, avg_ms
@@ -256,7 +278,7 @@ def run_walk_forward_backtest(
     diagnostics_output_path: str | Path = "data/processed/forecast_diagnostics.parquet",
     leaderboard_output_path: str | Path = "models/artifacts/leaderboard.csv",
 ) -> BacktestResults:
-    """Run all 4 benchmark strategies over the held-out Test split and save artifacts."""
+    """Run all 5 benchmark strategies over the held-out Test split and save artifacts."""
     ordered_test = test_df.sort("timestamp_utc")
 
     # 1. Forecast diagnostics table & KPIs
@@ -290,7 +312,7 @@ def run_walk_forward_backtest(
         }
     )
 
-    # 2. Execute all 4 strategies
+    # 2. Execute all 5 strategies
     traces: dict[str, pl.DataFrame] = {}
     solver_ms_map: dict[str, float] = {}
     for strategy in STRATEGY_NAMES:
@@ -305,7 +327,8 @@ def run_walk_forward_backtest(
         traces[strategy] = trace_df
         solver_ms_map[strategy] = avg_ms
 
-    oracle_pnl = float(traces["Perfect_Foresight_Oracle"]["net_pnl_eur"].sum())
+    da_oracle_pnl = float(traces["DA_Perfect_Foresight_Oracle"]["net_pnl_eur"].sum())
+    full_oracle_pnl = float(traces["Full_CoOpt_Oracle"]["net_pnl_eur"].sum())
 
     # 3. Assemble leaderboard rows
     rows: list[dict[str, object]] = []
@@ -313,7 +336,8 @@ def run_walk_forward_backtest(
         kpis = compute_trading_kpis(
             dispatch_df=traces[strategy],
             battery_config=config.battery,
-            oracle_pnl_eur=oracle_pnl,
+            da_oracle_pnl_eur=da_oracle_pnl,
+            full_oracle_pnl_eur=full_oracle_pnl,
             avg_solver_ms=solver_ms_map[strategy],
         )
         rows.append(
@@ -322,6 +346,7 @@ def run_walk_forward_backtest(
                 **kpis,
                 "conformal_coverage_pct": forecast_kpis["conformal_coverage_pct"],
                 "mean_pinball_loss": forecast_kpis["mean_pinball_loss"],
+                "reg_state_2_recall": forecast_kpis["reg_state_2_recall"],
             }
         )
 

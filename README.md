@@ -63,19 +63,25 @@ The Dutch bidding zone (`NL`) presents two structural features that make probabi
 
 ## Verified Benchmark Results
 
-Results below are generated directly from the verified `--quick --synthetic` end-to-end run (`models/artifacts/leaderboard.csv`, 30 train / 10 val / 10 test days, `seed=42`):
+Results below are generated directly from the full-scale non-`--quick` end-to-end run (`python run_pipeline.py --stage all --synthetic` -> `models/artifacts/leaderboard.csv`, 120 train / 30 val / 30 test days = 2,880 held-out 15-min PTUs, 250 LightGBM trees, `seed=42`):
 
-| Strategy | Net PnL (EUR) | EUR/MW/yr | Capture (%) | Daily Sharpe | Daily Sortino | Max DD (EUR) | Cycles/Day | Solver (ms) |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `Perfect_Foresight_Oracle` | 64,965.00 | 237,122.24 | 100.00 | 57.396 | 57.396 | 1,342.53 | 1.275 | 11.991 |
-| `Deterministic_DA_MILP` | 5,330.93 | 19,457.90 | 8.21 | 23.342 | 156.873 | 2,120.10 | 0.940 | 11.287 |
-| `Stochastic_CoOpt_MPC` | 5,117.64 | 18,679.40 | 7.88 | 24.475 | 218.522 | 1,862.83 | 0.917 | 16.643 |
-| `Heuristic_Baseline` | 4,826.45 | 17,616.56 | 7.43 | 21.117 | 100.629 | 2,113.81 | 0.901 | 0.224 |
+| Strategy | Net PnL (EUR) | EUR/MW/yr | DA Capture (%) | Full Capture (%) | MtM Sharpe | MtM Sortino | MtM Max DD (EUR) | Cycles/Day | Solver (ms) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `Full_CoOpt_Oracle` | 205,943.39 | 250,564.46 | 504.89 | 100.00 | 88.133 | N/A | 294.83 | 1.525 | 12.57 |
+| `DA_Perfect_Foresight_Oracle` | 40,789.71 | 49,627.48 | 100.00 | 19.81 | 43.565 | N/A | 399.72 | 1.590 | 11.01 |
+| `Stochastic_CoOpt_MPC` | 30,223.65 | 36,772.10 | 74.10 | 14.68 | 30.599 | N/A | 826.89 | 1.156 | 16.55 |
+| `Deterministic_DA_MILP` | 30,198.78 | 36,741.85 | 74.04 | 14.66 | 31.154 | N/A | 826.89 | 1.154 | 9.56 |
+| `Heuristic_Baseline` | 28,397.52 | 34,550.32 | 69.62 | 13.79 | 27.602 | N/A | 826.89 | 0.940 | 0.22 |
 
-**Probabilistic Forecast Diagnostics (Held-Out Test Split):**
-- Split Conformal Coverage (target `90.0%`): **89.48%**
-- Mean Quantile Pinball Loss (`q10`, `q50`, `q90`): **4.0577 EUR/MWh**
-- `Stochastic_CoOpt_MPC` achieves the highest risk-adjusted **Daily Sharpe (24.475)**, highest **Daily Sortino (218.522)**, and lowest **Max Drawdown (1,862.83 EUR)** among all realistic non-oracle strategies.
+**Probabilistic Forecast Diagnostics (30-Day Held-Out Test Split):**
+- Split Conformal Coverage (target `90.0%`): **87.95%** (CQR 90% avg band width tightened from `57.53` to **50.62 EUR/MWh**)
+- Mean Quantile Pinball Loss (`q10`, `q50`, `q90`): **4.3322 EUR/MWh**
+- Class-Balanced TenneT Regime Classifier (`class_weight="balanced"`): **State-2 (Dual Pricing) Recall = 18.72%** (up 6.5x from `2.9%` unweighted), Macro-F1 = **0.2775**, Brier = **0.7547**
+
+**Methodology & Empirical Findings:**
+- **Mark-to-Market (MtM) Accounting:** `MtM_Equity_t = Cumulative_Cash_PnL_t + (E_t - E_init) * price_da_t` ensures battery charging working capital is never falsely reported as drawdown (`MtM Max DD = 826.89 EUR` vs. `~2,120 EUR` raw intraday cashflow dip). Sortino requires at least 5 negative MtM days and reports `N/A` otherwise to prevent noisy small-sample spikes.
+- **Dual-Oracle Benchmarking:** Separating `DA_Perfect_Foresight_Oracle` from `Full_CoOpt_Oracle` shows realistic optimizers capture **74.10%** of theoretical Day-Ahead arbitrage value (`+2,222 EUR/MW/yr` over the heuristic baseline).
+- **Honest Passive-Balancing Finding (30-Min Lag):** Under strict 30-minute lagged settlement features (`t-2..t-4`), `Stochastic_CoOpt_MPC` earned **+52.01 EUR** in realized TenneT imbalance revenue across 19 high-conviction PTUs (`+24.86 EUR` net alpha after incremental degradation vs. `Deterministic_DA_MILP`). Achieving large, consistent passive-balancing alpha in production motivates ingesting live 12-second/1-minute TenneT `balansdelta` telemetry.
 
 ## Mathematical Formulation
 

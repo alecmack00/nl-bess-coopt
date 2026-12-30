@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import math
 import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
@@ -122,12 +123,14 @@ def run_train(
 def _format_leaderboard_table(leaderboard_df: pl.DataFrame) -> str:
     """Format leaderboard Polars DataFrame as a clean fixed-width ASCII table."""
     cols = [
-        ("strategy", "Strategy", "<26"),
-        ("total_net_pnl_eur", "Net PnL (EUR)", ">14"),
-        ("annualized_eur_per_mw_yr", "EUR/MW/yr", ">12"),
-        ("capture_rate_pct", "Capture (%)", ">11"),
-        ("daily_sharpe", "Sharpe", ">8"),
-        ("max_drawdown_eur", "Max DD (EUR)", ">13"),
+        ("strategy", "Strategy", "<28"),
+        ("total_net_pnl_eur", "Net PnL (EUR)", ">13"),
+        ("annualized_eur_per_mw_yr", "EUR/MW/yr", ">11"),
+        ("da_oracle_capture_pct", "DA Cap (%)", ">10"),
+        ("full_oracle_capture_pct", "Full Cap (%)", ">12"),
+        ("daily_sharpe", "Sharpe", ">7"),
+        ("daily_sortino", "Sortino", ">8"),
+        ("max_drawdown_eur", "MtM DD (EUR)", ">12"),
         ("avg_daily_cycles", "Cycles/Day", ">10"),
         ("avg_solver_ms", "Solver (ms)", ">11"),
     ]
@@ -139,11 +142,12 @@ def _format_leaderboard_table(leaderboard_df: pl.DataFrame) -> str:
         for key, _, spec in cols:
             val = row[key]
             if isinstance(val, float):
-                formatted = (
-                    f"{val:,.2f}"
-                    if "cycles" not in key and "sharpe" not in key
-                    else f"{val:.3f}"
-                )
+                if math.isnan(val):
+                    formatted = "N/A"
+                elif "cycles" in key or "sharpe" in key or "sortino" in key:
+                    formatted = f"{val:.3f}"
+                else:
+                    formatted = f"{val:,.2f}"
                 cells.append(f"{formatted:{spec}}")
             else:
                 cells.append(f"{val!s:{spec}}")
@@ -201,8 +205,10 @@ def run_backtest(
     print(_format_leaderboard_table(results.leaderboard))
     print(
         f"Forecast Diagnostics | Conformal Coverage: {results.forecast_kpis['conformal_coverage_pct']:.2f}% | "
-        f"Mean Pinball Loss: {results.forecast_kpis['mean_pinball_loss']:.4f} | "
+        f"CQR Band Width: {results.forecast_kpis['cqr_band_width_eur_mwh']:.2f} EUR/MWh | "
+        f"Mean Pinball: {results.forecast_kpis['mean_pinball_loss']:.4f} | "
         f"Reg-State Macro-F1: {results.forecast_kpis['reg_state_macro_f1']:.4f} | "
+        f"State-2 Recall: {results.forecast_kpis['reg_state_2_recall'] * 100.0:.2f}% | "
         f"Brier: {results.forecast_kpis['reg_state_brier_score']:.4f}"
     )
     return results

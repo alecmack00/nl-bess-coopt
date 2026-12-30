@@ -1,4 +1,4 @@
-"""Smoke tests for Streamlit dashboard imports, loaders, and Plotly figure builders."""
+"""Smoke tests for Streamlit dashboard imports, loaders, Plotly builders, and AppTest."""
 
 from __future__ import annotations
 
@@ -41,37 +41,50 @@ def test_dashboard_loaders_and_page_builders_with_populated_data(
     tmp_path: Path,
 ) -> None:
     """All dashboard modules import cleanly and build valid Plotly figures."""
-    # 1. Leaderboard CSV loader + best realistic strategy selector
     lb_df = pl.DataFrame(
         {
             "strategy": [
-                "Perfect_Foresight_Oracle",
-                "Deterministic_DA_MILP",
+                "Full_CoOpt_Oracle",
+                "DA_Perfect_Foresight_Oracle",
                 "Stochastic_CoOpt_MPC",
+                "Deterministic_DA_MILP",
                 "Heuristic_Baseline",
             ],
-            "total_net_pnl_eur": [50000.0, 5200.0, 5100.0, 4600.0],
-            "annualized_eur_per_mw_yr": [182500.0, 18980.0, 18615.0, 16790.0],
-            "capture_rate_pct": [100.0, 10.4, 10.2, 9.2],
-            "daily_sharpe": [50.0, 22.0, 24.0, 19.0],
-            "daily_sortino": [50.0, 80.0, 95.0, 70.0],
-            "max_drawdown_eur": [1000.0, 1900.0, 1700.0, 2000.0],
-            "avg_daily_cycles": [1.3, 0.95, 0.92, 0.88],
-            "avg_solver_ms": [10.0, 9.0, 15.0, 0.2],
-            "conformal_coverage_pct": [89.5, 89.5, 89.5, 89.5],
-            "mean_pinball_loss": [4.1, 4.1, 4.1, 4.1],
+            "total_net_pnl_eur": [200000.0, 40000.0, 30200.0, 30100.0, 28000.0],
+            "annualized_eur_per_mw_yr": [243333.0, 48667.0, 36743.0, 36621.0, 34066.0],
+            "da_oracle_capture_pct": [500.0, 100.0, 75.5, 75.25, 70.0],
+            "full_oracle_capture_pct": [100.0, 20.0, 15.1, 15.05, 14.0],
+            "daily_sharpe": [80.0, 42.0, 31.0, 30.5, 27.0],
+            "daily_sortino": [
+                float("nan"),
+                float("nan"),
+                float("nan"),
+                45.0,
+                float("nan"),
+            ],
+            "max_drawdown_eur": [300.0, 400.0, 820.0, 830.0, 850.0],
+            "avg_daily_cycles": [1.5, 1.6, 1.15, 1.15, 0.94],
+            "avg_solver_ms": [12.0, 10.0, 16.0, 9.5, 0.2],
+            "conformal_coverage_pct": [88.5, 88.5, 88.5, 88.5, 88.5],
+            "mean_pinball_loss": [4.3, 4.3, 4.3, 4.3, 4.3],
+            "reg_state_2_recall": [0.18, 0.18, 0.18, 0.18, 0.18],
         }
     )
     lb_path = tmp_path / "leaderboard.csv"
     lb_df.write_csv(lb_path)
     loaded_lb = load_leaderboard(lb_path)
-    assert loaded_lb is not None and loaded_lb.height == 4
+    assert loaded_lb is not None and loaded_lb.height == 5
 
     best = select_best_realistic_strategy(loaded_lb)
     assert best is not None
-    assert best["strategy"] == "Deterministic_DA_MILP"
+    assert best["strategy"] == "Stochastic_CoOpt_MPC"
 
-    # 2. Sample dispatch traces and forecast diagnostics Parquet files
+    formatted = format_leaderboard_for_display(loaded_lb)
+    assert "DA Capture (%)" in formatted.columns
+    assert "Full Oracle Capture (%)" in formatted.columns
+    assert formatted["MtM Sortino"].iloc[0] == "N/A"
+    assert formatted["MtM Sortino"].iloc[3] == "45.00"
+
     start = datetime(2025, 11, 1, 0, 0, tzinfo=UTC)
     ts = [start + timedelta(minutes=15 * i) for i in range(8)]
     dates = [t.date() for t in ts]
@@ -106,6 +119,16 @@ def test_dashboard_loaders_and_page_builders_with_populated_data(
                 90.25,
                 90.25,
             ],
+            "mtm_equity_eur": [
+                -35.0,
+                -66.25,
+                -56.25,
+                -47.75,
+                -65.75,
+                -46.25,
+                -33.25,
+                -24.15,
+            ],
         }
     )
     disp_path = tmp_path / "backtest_dispatch.parquet"
@@ -132,7 +155,6 @@ def test_dashboard_loaders_and_page_builders_with_populated_data(
     loaded_diag = load_forecast_diagnostics(diag_path)
     assert loaded_diag is not None and loaded_diag.height == 8
 
-    # 3. Import all 3 page modules cleanly and test Plotly figure builders
     pages_dir = project_root / "dashboard" / "pages"
     p1 = _import_page_module("page_01", pages_dir / "01_strategy_leaderboard.py")
     p2 = _import_page_module("page_02", pages_dir / "02_dispatch_inspector.py")
@@ -140,20 +162,24 @@ def test_dashboard_loaders_and_page_builders_with_populated_data(
 
     assert isinstance(build_overview_revenue_figure(loaded_lb), go.Figure)
     assert isinstance(build_overview_risk_return_figure(loaded_lb), go.Figure)
-    assert "Net PnL (EUR)" in format_leaderboard_for_display(loaded_lb).columns
-    assert isinstance(p1.build_cumulative_pnl_figure(loaded_disp), go.Figure)
+    assert isinstance(
+        p1.build_cumulative_pnl_figure(loaded_disp, metric_mode="mtm"), go.Figure
+    )
+    assert isinstance(
+        p1.build_cumulative_pnl_figure(loaded_disp, metric_mode="cashflow"), go.Figure
+    )
     assert isinstance(p1.build_daily_pnl_figure(loaded_disp), go.Figure)
     assert isinstance(p1.build_pnl_attribution_figure(loaded_disp), go.Figure)
-    assert isinstance(
-        p2.build_dispatch_figure(loaded_disp, "Stochastic_CoOpt_MPC"), go.Figure
-    )
+    fig_disp = p2.build_dispatch_figure(loaded_disp, "Stochastic_CoOpt_MPC")
+    assert isinstance(fig_disp, go.Figure)
+    assert fig_disp.layout.yaxis3.dtick == 20
     assert isinstance(p3.build_da_fan_chart(loaded_diag), go.Figure)
     assert isinstance(p3.build_reg_state_confusion_figure(loaded_diag), go.Figure)
     assert isinstance(p3.build_pinball_bar_figure(3.0, 4.0, 3.5, 3.5), go.Figure)
 
 
 def test_all_streamlit_pages_render_without_exceptions(project_root: Path) -> None:
-    """Execute all 4 Streamlit pages via AppTest and assert zero uncaught exceptions."""
+    """Execute app.py (st.navigation) and all 3 sub-pages via AppTest cleanly."""
     page_files = [
         project_root / "dashboard" / "app.py",
         project_root / "dashboard" / "pages" / "01_strategy_leaderboard.py",

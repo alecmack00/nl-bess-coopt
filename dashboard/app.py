@@ -1,11 +1,13 @@
-"""Executive overview page, shared styling, and data loaders for nl-bess-coopt."""
+"""Executive overview page, shared styling, data loaders, and st.navigation entrypoint."""
 
 from __future__ import annotations
 
+import math
 import sys
 from pathlib import Path
 
-_REPO_ROOT = Path(__file__).resolve().parents[1]
+_DASHBOARD_DIR = Path(__file__).resolve().parent
+_REPO_ROOT = _DASHBOARD_DIR.parent
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
@@ -18,14 +20,22 @@ DEFAULT_LEADERBOARD_PATH = _REPO_ROOT / "models/artifacts/leaderboard.csv"
 DEFAULT_DISPATCH_PATH = _REPO_ROOT / "data/processed/backtest_dispatch.parquet"
 DEFAULT_DIAGNOSTICS_PATH = _REPO_ROOT / "data/processed/forecast_diagnostics.parquet"
 
+ORACLE_STRATEGIES: frozenset[str] = frozenset(
+    {"Full_CoOpt_Oracle", "DA_Perfect_Foresight_Oracle", "Perfect_Foresight_Oracle"}
+)
+
 STRATEGY_LABELS: dict[str, str] = {
-    "Perfect_Foresight_Oracle": "Perfect Foresight Oracle",
+    "Full_CoOpt_Oracle": "Full Co-Opt Oracle",
+    "DA_Perfect_Foresight_Oracle": "DA Perfect Foresight Oracle",
+    "Perfect_Foresight_Oracle": "Full Co-Opt Oracle",
     "Deterministic_DA_MILP": "Deterministic DA MILP",
     "Stochastic_CoOpt_MPC": "Stochastic Co-Opt MPC",
     "Heuristic_Baseline": "Heuristic Baseline",
 }
 
 STRATEGY_COLORS: dict[str, str] = {
+    "Full_CoOpt_Oracle": "#64748b",
+    "DA_Perfect_Foresight_Oracle": "#475569",
     "Perfect_Foresight_Oracle": "#64748b",
     "Deterministic_DA_MILP": "#1d4ed8",
     "Stochastic_CoOpt_MPC": "#0f766e",
@@ -33,16 +43,21 @@ STRATEGY_COLORS: dict[str, str] = {
 }
 
 
+def safe_set_page_config(title: str) -> None:
+    """Set Streamlit page config safely whether run via st.navigation or standalone."""
+    try:
+        st.set_page_config(page_title=title, layout="wide")
+    except st.errors.StreamlitAPIException:
+        pass
+
+
 def apply_professional_theme() -> None:
     """Inject restrained, clean institutional CSS for metric cards and spacing."""
     st.markdown(
         """
         <style>
-        div[data-testid="stSidebarNav"] a span {
-            text-transform: capitalize;
-        }
         .block-container {
-            padding-top: 2rem;
+            padding-top: 1.8rem;
             padding-bottom: 2.5rem;
             max-width: 1280px;
         }
@@ -59,7 +74,7 @@ def apply_professional_theme() -> None:
             letter-spacing: 0.01em;
         }
         div[data-testid="stMetricValue"] {
-            font-size: 1.65rem;
+            font-size: 1.60rem;
             font-weight: 700;
             color: #0f172a;
         }
@@ -138,25 +153,41 @@ def select_best_realistic_strategy(
 ) -> dict[str, object] | None:
     """Return the top-performing non-Oracle strategy row as a dict."""
     realistic = leaderboard.filter(
-        pl.col("strategy") != "Perfect_Foresight_Oracle"
+        ~pl.col("strategy").is_in(list(ORACLE_STRATEGIES))
     ).sort("total_net_pnl_eur", descending=True)
     if realistic.is_empty():
         return None
     return realistic.row(0, named=True)
 
 
+def _format_sortino(val: object) -> str:
+    if val is None:
+        return "N/A"
+    try:
+        fval = float(val)
+    except (TypeError, ValueError):
+        return "N/A"
+    if math.isnan(fval) or math.isinf(fval):
+        return "N/A"
+    return f"{fval:.2f}"
+
+
 def format_leaderboard_for_display(leaderboard: pl.DataFrame) -> pd.DataFrame:
     """Format leaderboard columns cleanly with executive-friendly labels."""
     pdf = leaderboard.to_pandas().copy()
     pdf["strategy"] = pdf["strategy"].map(strategy_display_name)
+    if "daily_sortino" in pdf.columns:
+        pdf["daily_sortino"] = pdf["daily_sortino"].map(_format_sortino)
+
     rename_map = {
         "strategy": "Strategy",
         "total_net_pnl_eur": "Net PnL (EUR)",
         "annualized_eur_per_mw_yr": "Annualized (EUR/MW/yr)",
-        "capture_rate_pct": "Oracle Capture (%)",
-        "daily_sharpe": "Daily Sharpe",
-        "daily_sortino": "Daily Sortino",
-        "max_drawdown_eur": "Max Drawdown (EUR)",
+        "da_oracle_capture_pct": "DA Capture (%)",
+        "full_oracle_capture_pct": "Full Oracle Capture (%)",
+        "daily_sharpe": "MtM Sharpe",
+        "daily_sortino": "MtM Sortino",
+        "max_drawdown_eur": "MtM Max DD (EUR)",
         "avg_daily_cycles": "Cycles / Day",
         "avg_solver_ms": "Avg Solver (ms)",
     }
@@ -164,10 +195,25 @@ def format_leaderboard_for_display(leaderboard: pl.DataFrame) -> pd.DataFrame:
     return pdf[keep_cols].rename(columns=rename_map)
 
 
+def leaderboard_column_config() -> dict[str, object]:
+    """Shared Streamlit column_config formatting for leaderboard DataFrames."""
+    return {
+        "Net PnL (EUR)": st.column_config.NumberColumn(format="%,.2f"),
+        "Annualized (EUR/MW/yr)": st.column_config.NumberColumn(format="%,.0f"),
+        "DA Capture (%)": st.column_config.NumberColumn(format="%.2f%%"),
+        "Full Oracle Capture (%)": st.column_config.NumberColumn(format="%.2f%%"),
+        "MtM Sharpe": st.column_config.NumberColumn(format="%.2f"),
+        "MtM Sortino": st.column_config.TextColumn(),
+        "MtM Max DD (EUR)": st.column_config.NumberColumn(format="%,.2f"),
+        "Cycles / Day": st.column_config.NumberColumn(format="%.3f"),
+        "Avg Solver (ms)": st.column_config.NumberColumn(format="%.2f"),
+    }
+
+
 def build_overview_revenue_figure(leaderboard: pl.DataFrame) -> go.Figure:
     """Horizontal bar chart comparing annualized EUR/MW/yr of realistic strategies."""
     realistic = leaderboard.filter(
-        pl.col("strategy") != "Perfect_Foresight_Oracle"
+        ~pl.col("strategy").is_in(list(ORACLE_STRATEGIES))
     ).sort("annualized_eur_per_mw_yr", descending=False)
     labels = [strategy_display_name(s) for s in realistic["strategy"].to_list()]
     values = realistic["annualized_eur_per_mw_yr"].to_list()
@@ -189,19 +235,22 @@ def build_overview_revenue_figure(leaderboard: pl.DataFrame) -> go.Figure:
     max_val = max(values) if values else 1.0
     fig.update_layout(
         template="plotly_white",
-        title="Annualized Revenue: Realistic Strategies (EUR/MW/yr)",
+        title={
+            "text": "Annualized Revenue: Realistic Strategies (EUR/MW/yr)",
+            "y": 0.95,
+        },
         xaxis_title="EUR / MW / Year",
-        xaxis={"range": [0, max_val * 1.28], "gridcolor": "#e2e8f0"},
+        xaxis={"range": [0, max_val * 1.30], "gridcolor": "#e2e8f0"},
         yaxis={"title": ""},
-        height=310,
-        margin={"l": 20, "r": 30, "t": 50, "b": 40},
+        height=320,
+        margin={"l": 20, "r": 35, "t": 55, "b": 45},
     )
     return fig
 
 
 def build_overview_risk_return_figure(leaderboard: pl.DataFrame) -> go.Figure:
-    """Scatter plot showing Daily Sharpe vs Max Drawdown for realistic strategies."""
-    realistic = leaderboard.filter(pl.col("strategy") != "Perfect_Foresight_Oracle")
+    """Scatter plot showing MtM Daily Sharpe vs MtM Max Drawdown for realistic strategies."""
+    realistic = leaderboard.filter(~pl.col("strategy").is_in(list(ORACLE_STRATEGIES)))
     xs = [float(v) for v in realistic["max_drawdown_eur"].to_list()]
     ys = [float(v) for v in realistic["daily_sharpe"].to_list()]
 
@@ -215,13 +264,7 @@ def build_overview_risk_return_figure(leaderboard: pl.DataFrame) -> go.Figure:
         strat = str(row["strategy"])
         x_val = float(row["max_drawdown_eur"])
         y_val = float(row["daily_sharpe"])
-        # Place label inside the plot area cleanly without clipping edges
-        if x_val <= (x_min + x_max) / 2.0:
-            text_pos = "middle right"
-        elif y_val >= (y_min + y_max) / 2.0:
-            text_pos = "middle left"
-        else:
-            text_pos = "middle left"
+        text_pos = "middle right" if x_val <= (x_min + x_max) / 2.0 else "middle left"
 
         fig.add_trace(
             go.Scatter(
@@ -239,16 +282,16 @@ def build_overview_risk_return_figure(leaderboard: pl.DataFrame) -> go.Figure:
                 },
                 hovertemplate=(
                     f"<b>{strategy_display_name(strat)}</b><br>"
-                    "Daily Sharpe: %{y:.2f}<br>"
-                    "Max Drawdown: %{x:,.0f} EUR<extra></extra>"
+                    "MtM Daily Sharpe: %{y:.2f}<br>"
+                    "MtM Max Drawdown: %{x:,.0f} EUR<extra></extra>"
                 ),
             )
         )
     fig.update_layout(
         template="plotly_white",
         title={"text": "Risk-Adjusted Profile (Upper-Left Is Better)", "y": 0.95},
-        xaxis_title="Max Drawdown (EUR)",
-        yaxis_title="Annualized Daily Sharpe",
+        xaxis_title="MtM Max Drawdown (EUR)",
+        yaxis_title="Annualized MtM Daily Sharpe",
         showlegend=False,
         height=320,
         xaxis={
@@ -259,17 +302,13 @@ def build_overview_risk_return_figure(leaderboard: pl.DataFrame) -> go.Figure:
             "range": [y_min - 0.35 * y_span, y_max + 0.35 * y_span],
             "gridcolor": "#e2e8f0",
         },
-        margin={"l": 55, "r": 35, "t": 60, "b": 45},
+        margin={"l": 55, "r": 35, "t": 55, "b": 45},
     )
     return fig
 
 
-def render() -> None:
+def render_overview() -> None:
     """Render the executive overview page."""
-    st.set_page_config(
-        page_title="nl-bess-coopt | Dutch BESS Co-Optimization",
-        layout="wide",
-    )
     apply_professional_theme()
 
     st.title("Dutch BESS Day-Ahead & Imbalance Co-Optimization")
@@ -288,7 +327,7 @@ def render() -> None:
     if leaderboard is None or leaderboard.is_empty():
         st.warning(
             "No leaderboard found at models/artifacts/leaderboard.csv. "
-            "Run `python run_pipeline.py --stage all --quick --synthetic` to generate results."
+            "Run `python run_pipeline.py --stage all --synthetic` to generate results."
         )
         return
 
@@ -308,15 +347,16 @@ def render() -> None:
             if heur_rev is not None
             else None
         )
-        mpc_sharpe = (
-            float(mpc_rows["daily_sharpe"][0])
-            if not mpc_rows.is_empty()
-            else float(best["daily_sharpe"])
-        )
+        da_cap = float(best.get("da_oracle_capture_pct", 0.0))
         mpc_dd = (
             float(mpc_rows["max_drawdown_eur"][0])
             if not mpc_rows.is_empty()
             else float(best["max_drawdown_eur"])
+        )
+        mpc_sharpe = (
+            float(mpc_rows["daily_sharpe"][0])
+            if not mpc_rows.is_empty()
+            else float(best["daily_sharpe"])
         )
 
         c1, c2, c3, c4 = st.columns(4)
@@ -326,22 +366,25 @@ def render() -> None:
             delta=rev_delta,
         )
         c2.metric(
-            label="Stochastic MPC Sharpe",
-            value=f"{mpc_sharpe:.2f}",
-            delta=f"Max DD {mpc_dd:,.0f} EUR",
+            label="Day-Ahead Oracle Capture",
+            value=f"{da_cap:.1f}%",
+            delta=f"MPC MtM Sharpe {mpc_sharpe:.2f}",
             delta_color="off",
+            delta_arrow="off",
         )
         c3.metric(
             label="Conformal Coverage (90% Target)",
             value=f"{float(best['conformal_coverage_pct']):.2f}%",
             delta=f"Pinball {float(best['mean_pinball_loss']):.2f} EUR/MWh",
             delta_color="off",
+            delta_arrow="off",
         )
         c4.metric(
             label="Average Daily Cycles",
             value=f"{float(best['avg_daily_cycles']):.2f} / 2.0",
-            delta=f"Oracle Capture {float(best['capture_rate_pct']):.1f}%",
+            delta=f"MPC MtM Max DD {mpc_dd:,.0f} EUR",
             delta_color="off",
+            delta_arrow="off",
         )
 
     st.markdown("### Visual Overview")
@@ -356,21 +399,11 @@ def render() -> None:
         )
 
     st.markdown("### Benchmark Summary")
-    display_df = format_leaderboard_for_display(leaderboard)
     st.dataframe(
-        display_df,
+        format_leaderboard_for_display(leaderboard),
         use_container_width=True,
         hide_index=True,
-        column_config={
-            "Net PnL (EUR)": st.column_config.NumberColumn(format="%.2f"),
-            "Annualized (EUR/MW/yr)": st.column_config.NumberColumn(format="%,.0f"),
-            "Oracle Capture (%)": st.column_config.NumberColumn(format="%.2f%%"),
-            "Daily Sharpe": st.column_config.NumberColumn(format="%.2f"),
-            "Daily Sortino": st.column_config.NumberColumn(format="%.2f"),
-            "Max Drawdown (EUR)": st.column_config.NumberColumn(format="%,.2f"),
-            "Cycles / Day": st.column_config.NumberColumn(format="%.3f"),
-            "Avg Solver (ms)": st.column_config.NumberColumn(format="%.2f"),
-        },
+        column_config=leaderboard_column_config(),
     )
 
     st.markdown("### System Architecture & Dutch Market Rules")
@@ -382,8 +415,8 @@ def render() -> None:
               <h4>Pipeline Architecture</h4>
               <ul>
                 <li><strong>Leakage-Free Data:</strong> DuckDB + Polars alignment on UTC 15-min PTUs with D-2/D-7 Day-Ahead lags and &ge;2 PTU TenneT settlement lags.</li>
-                <li><strong>Probabilistic Models:</strong> LightGBM multi-quantile DA forecaster calibrated via Split CQR on Validation, plus 4-state TenneT regime classifier.</li>
-                <li><strong>HiGHS Optimizers:</strong> Compares Heuristic, Deterministic DA MILP, Two-Stage Stochastic CVaR MPC, and Perfect Foresight Oracle.</li>
+                <li><strong>Probabilistic Models:</strong> LightGBM multi-quantile DA forecaster calibrated via Split CQR on Validation, plus class-balanced 4-state TenneT regime classifier.</li>
+                <li><strong>HiGHS Optimizers:</strong> Compares Heuristic, Deterministic DA MILP, Two-Stage Stochastic CVaR MPC, DA Perfect Foresight Oracle, and Full Co-Opt Oracle.</li>
               </ul>
             </div>
             """,
@@ -393,11 +426,11 @@ def render() -> None:
         st.markdown(
             """
             <div class="info-card">
-              <h4>Dutch Market Settlement (NL)</h4>
+              <h4>Mark-to-Market Accounting &amp; Dual Oracles</h4>
               <ul>
-                <li><strong>Day-Ahead Gate Closure:</strong> 12:00 CET on D-1 for all 96 15-minute PTUs of delivery day D.</li>
-                <li><strong>Single Pricing (States -1, 0, +1):</strong> Shortage and surplus prices are equal; passive balancing earns the single imbalance price.</li>
-                <li><strong>Dual Pricing (State 2):</strong> Shortage price strictly exceeds surplus price, penalizing both long and short deviations simultaneously.</li>
+                <li><strong>MtM Equity:</strong> Values stored SoC inventory at cleared DA prices so battery charging is never misreported as economic drawdown.</li>
+                <li><strong>Dual-Oracle Benchmarks:</strong> Separates realistic DA arbitrage capture (<em>DA Perfect Foresight Oracle</em>) from theoretical imbalance spike foresight (<em>Full Co-Opt Oracle</em>).</li>
+                <li><strong>TenneT Settlement:</strong> Single pricing in States -1, 0, +1; dual pricing in State 2 (shortage &gt; surplus) penalizing both long and short deviations.</li>
               </ul>
             </div>
             """,
@@ -405,5 +438,27 @@ def render() -> None:
         )
 
 
+def run_app() -> None:
+    """Configure multi-page st.navigation with clean capitalized sidebar titles."""
+    safe_set_page_config("nl-bess-coopt | Dutch BESS Co-Optimization")
+    pages = [
+        st.Page(render_overview, title="Overview", default=True),
+        st.Page(
+            str(_DASHBOARD_DIR / "pages" / "01_strategy_leaderboard.py"),
+            title="Strategy Leaderboard",
+        ),
+        st.Page(
+            str(_DASHBOARD_DIR / "pages" / "02_dispatch_inspector.py"),
+            title="Dispatch Inspector",
+        ),
+        st.Page(
+            str(_DASHBOARD_DIR / "pages" / "03_forecast_diagnostics.py"),
+            title="Forecast Diagnostics",
+        ),
+    ]
+    pg = st.navigation(pages)
+    pg.run()
+
+
 if __name__ == "__main__":
-    render()
+    run_app()

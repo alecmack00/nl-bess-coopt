@@ -17,6 +17,7 @@ from plotly.subplots import make_subplots
 from dashboard.app import (
     apply_professional_theme,
     load_dispatch_traces,
+    safe_set_page_config,
     strategy_display_name,
 )
 
@@ -154,6 +155,8 @@ def build_dispatch_figure(trace_df: pl.DataFrame, strategy: str) -> go.Figure:
     fig.update_yaxes(
         title_text="SoC (%)",
         range=[0, 100],
+        tick0=0,
+        dtick=20,
         showgrid=False,
         row=2,
         col=1,
@@ -167,27 +170,24 @@ def build_dispatch_figure(trace_df: pl.DataFrame, strategy: str) -> go.Figure:
         hovermode="x unified",
         legend={
             "orientation": "h",
-            "yanchor": "top",
-            "y": -0.10,
+            "yanchor": "bottom",
+            "y": 1.03,
             "xanchor": "center",
             "x": 0.5,
         },
-        margin={"l": 55, "r": 55, "t": 55, "b": 95},
+        margin={"l": 55, "r": 55, "t": 95, "b": 50},
     )
     return fig
 
 
 def render() -> None:
     """Render the Dispatch Inspector page."""
-    st.set_page_config(
-        page_title="Dispatch Inspector | nl-bess-coopt",
-        layout="wide",
-    )
+    safe_set_page_config("Dispatch Inspector | nl-bess-coopt")
     apply_professional_theme()
 
     st.title("15-Minute Dispatch Inspector")
     st.caption(
-        "Inspect battery charge/discharge power, Day-Ahead nominations, imbalance deviations, and SoC limits."
+        "Inspect battery charge/discharge power, Day-Ahead nominations, imbalance deviations, and SoC warranty limits."
     )
 
     dispatch_df = load_dispatch_traces()
@@ -238,6 +238,7 @@ def render() -> None:
         f"{float(filtered['imbalance_revenue_eur'].sum()):,.2f} EUR",
         delta=f"{n_imb_ptus} active PTUs",
         delta_color="off",
+        delta_arrow="off",
     )
     c4.metric(
         "Degradation Cost",
