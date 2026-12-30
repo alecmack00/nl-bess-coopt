@@ -162,11 +162,17 @@ def build_dispatch_figure(trace_df: pl.DataFrame, strategy: str) -> go.Figure:
     fig.update_xaxes(title_text="UTC Timestamp", gridcolor="#e2e8f0", row=2, col=1)
     fig.update_layout(
         template="plotly_white",
-        height=740,
+        height=760,
         barmode="relative",
         hovermode="x unified",
-        legend={"orientation": "h", "yanchor": "bottom", "y": 1.04, "x": 0.0},
-        margin={"l": 55, "r": 55, "t": 95, "b": 45},
+        legend={
+            "orientation": "h",
+            "yanchor": "top",
+            "y": -0.10,
+            "xanchor": "center",
+            "x": 0.5,
+        },
+        margin={"l": 55, "r": 55, "t": 55, "b": 95},
     )
     return fig
 
@@ -241,6 +247,27 @@ def render() -> None:
     st.plotly_chart(
         build_dispatch_figure(filtered, selected_strategy),
         use_container_width=True,
+    )
+
+    min_soc = float(filtered["soc_pct"].min())
+    max_soc = float(filtered["soc_pct"].max())
+    sim_violations = int(
+        filtered.filter(
+            (pl.col("p_chg_mw") > 1e-6) & (pl.col("p_dis_mw") > 1e-6)
+        ).height
+    )
+    st.markdown("### How to Read This Dispatch & Physical Health Check")
+    st.markdown(
+        f"""
+        <div class="info-card">
+          <ul>
+            <li><strong>Top Panel (Prices):</strong> Compares the cleared 15-minute EPEX SPOT NL Day-Ahead price (blue) against TenneT Shortage (red dotted) and Surplus (teal dashed) settlement prices. Where red and teal separate, TenneT is in <strong>State 2 dual pricing</strong>.</li>
+            <li><strong>Bottom Panel (Battery Actions &amp; SoC):</strong> Red bars below zero show charging (buying cheap power); teal bars above zero show discharging (selling into peaks). The black step line is the locked Day-Ahead nomination; any gap between bars and the black line is active passive balancing.</li>
+            <li><strong>Physical Verification (Selected Window):</strong> SoC stayed strictly inside <strong>{min_soc:.1f}% - {max_soc:.1f}%</strong> (allowed warranty band: 10% - 90%, dashed lines), simultaneous charge/discharge violations = <strong>{sim_violations}</strong>, and passive balancing was active on <strong>{n_imb_ptus} PTUs</strong>.</li>
+          </ul>
+        </div>
+        """,
+        unsafe_allow_html=True,
     )
 
 

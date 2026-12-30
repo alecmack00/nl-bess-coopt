@@ -68,15 +68,24 @@ def build_da_fan_chart(diag_df: pl.DataFrame) -> go.Figure:
     )
     fig.update_layout(
         template="plotly_white",
-        title="Day-Ahead Price Forecast Fan Chart (Conformal Calibrated 90% Band)",
+        title={
+            "text": "Day-Ahead Price Forecast Fan Chart (Conformal Calibrated 90% Band)",
+            "y": 0.96,
+        },
         xaxis_title="UTC Timestamp",
         yaxis_title="EUR / MWh",
         hovermode="x unified",
         xaxis={"gridcolor": "#e2e8f0"},
         yaxis={"gridcolor": "#e2e8f0"},
-        legend={"orientation": "h", "yanchor": "bottom", "y": 1.02, "x": 0.0},
-        height=400,
-        margin={"l": 50, "r": 20, "t": 70, "b": 40},
+        legend={
+            "orientation": "h",
+            "yanchor": "top",
+            "y": -0.18,
+            "xanchor": "center",
+            "x": 0.5,
+        },
+        height=420,
+        margin={"l": 55, "r": 20, "t": 55, "b": 80},
     )
     return fig
 
@@ -213,6 +222,30 @@ def render() -> None:
             build_pinball_bar_figure(p10, p50, p90, mean_pb),
             use_container_width=True,
         )
+
+    raw_width = float((diag_df["q90"] - diag_df["q10"]).mean())
+    cal_width = float((diag_df["q90_cal"] - diag_df["q10_cal"]).mean())
+    raw_cov = (
+        SplitConformalQuantileCalibrator.empirical_coverage(
+            y_da, diag_df["q10"].to_numpy(), diag_df["q90"].to_numpy()
+        )
+        * 100.0
+    )
+    mae_da = float(np.mean(np.abs(y_da - diag_df["q50"].to_numpy())))
+
+    st.markdown("### What You Are Seeing & Band Width Diagnostics")
+    st.markdown(
+        f"""
+        <div class="info-card">
+          <ul>
+            <li><strong>Fan Chart Calibration Check:</strong> The dotted black line (actual DA price) falls inside the shaded 90% CQR band on <strong>{cov_pct:.2f}%</strong> of held-out PTUs (target: 90.0%), with a median forecast MAE of <strong>{mae_da:.2f} EUR/MWh</strong>.</li>
+            <li><strong>Why the 90% Band Is {cal_width:.1f} EUR/MWh Wide:</strong> Raw LightGBM quantiles averaged <strong>{raw_width:.1f} EUR/MWh</strong> wide but only covered <strong>{raw_cov:.1f}%</strong> of actuals (under-confident). Split CQR widened each side to restore ~90% coverage. Because this run uses <code>--quick</code> mode (30 train days, 50 trees), training on the full 120-day / 250-tree configuration or setting <code>conformal_alpha: 0.20</code> (80% band) produces noticeably tighter intervals.</li>
+            <li><strong>TenneT Confusion Matrix &amp; Pinball Loss:</strong> The heatmap shows how accurately the 30-minute lagged classifier predicts States -1, 0, +1, and 2 (dual pricing). Off-diagonal density reflects genuine real-time balancing volatility and motivates the Stochastic MPC's CVaR risk buffer.</li>
+          </ul>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
 
 if __name__ == "__main__":

@@ -38,6 +38,9 @@ def apply_professional_theme() -> None:
     st.markdown(
         """
         <style>
+        div[data-testid="stSidebarNav"] a span {
+            text-transform: capitalize;
+        }
         .block-container {
             padding-top: 2rem;
             padding-bottom: 2.5rem;
@@ -199,19 +202,38 @@ def build_overview_revenue_figure(leaderboard: pl.DataFrame) -> go.Figure:
 def build_overview_risk_return_figure(leaderboard: pl.DataFrame) -> go.Figure:
     """Scatter plot showing Daily Sharpe vs Max Drawdown for realistic strategies."""
     realistic = leaderboard.filter(pl.col("strategy") != "Perfect_Foresight_Oracle")
+    xs = [float(v) for v in realistic["max_drawdown_eur"].to_list()]
+    ys = [float(v) for v in realistic["daily_sharpe"].to_list()]
+
+    x_min, x_max = (min(xs), max(xs)) if xs else (0.0, 1.0)
+    y_min, y_max = (min(ys), max(ys)) if ys else (0.0, 1.0)
+    x_span = max(x_max - x_min, 100.0)
+    y_span = max(y_max - y_min, 2.0)
+
     fig = go.Figure()
     for row in realistic.iter_rows(named=True):
         strat = str(row["strategy"])
+        x_val = float(row["max_drawdown_eur"])
+        y_val = float(row["daily_sharpe"])
+        # Place label inside the plot area cleanly without clipping edges
+        if x_val <= (x_min + x_max) / 2.0:
+            text_pos = "middle right"
+        elif y_val >= (y_min + y_max) / 2.0:
+            text_pos = "middle left"
+        else:
+            text_pos = "middle left"
+
         fig.add_trace(
             go.Scatter(
-                x=[float(row["max_drawdown_eur"])],
-                y=[float(row["daily_sharpe"])],
+                x=[x_val],
+                y=[y_val],
                 mode="markers+text",
                 name=strategy_display_name(strat),
-                text=[strategy_display_name(strat)],
-                textposition="top center",
+                text=[f"  {strategy_display_name(strat)}  "],
+                textposition=text_pos,
+                cliponaxis=False,
                 marker={
-                    "size": 16,
+                    "size": 15,
                     "color": STRATEGY_COLORS.get(strat, "#334155"),
                     "line": {"width": 1.5, "color": "#ffffff"},
                 },
@@ -224,14 +246,20 @@ def build_overview_risk_return_figure(leaderboard: pl.DataFrame) -> go.Figure:
         )
     fig.update_layout(
         template="plotly_white",
-        title="Risk-Adjusted Profile (Upper-Left Is Better)",
+        title={"text": "Risk-Adjusted Profile (Upper-Left Is Better)", "y": 0.95},
         xaxis_title="Max Drawdown (EUR)",
         yaxis_title="Annualized Daily Sharpe",
         showlegend=False,
-        height=310,
-        xaxis={"gridcolor": "#e2e8f0"},
-        yaxis={"gridcolor": "#e2e8f0"},
-        margin={"l": 50, "r": 30, "t": 50, "b": 40},
+        height=320,
+        xaxis={
+            "range": [x_min - 0.35 * x_span, x_max + 0.35 * x_span],
+            "gridcolor": "#e2e8f0",
+        },
+        yaxis={
+            "range": [y_min - 0.35 * y_span, y_max + 0.35 * y_span],
+            "gridcolor": "#e2e8f0",
+        },
+        margin={"l": 55, "r": 35, "t": 60, "b": 45},
     )
     return fig
 

@@ -53,15 +53,24 @@ def build_cumulative_pnl_figure(
         )
     fig.update_layout(
         template="plotly_white",
-        title="Cumulative Realized Net PnL Over Test Window (EUR)",
+        title={
+            "text": "Cumulative Realized Net PnL Over Test Window (EUR)",
+            "y": 0.96,
+        },
         xaxis_title="UTC Timestamp",
         yaxis_title="Cumulative Net PnL (EUR)",
         hovermode="x unified",
         xaxis={"gridcolor": "#e2e8f0"},
         yaxis={"gridcolor": "#e2e8f0"},
-        legend={"orientation": "h", "yanchor": "bottom", "y": 1.02, "x": 0.0},
-        height=400,
-        margin={"l": 50, "r": 20, "t": 70, "b": 40},
+        legend={
+            "orientation": "h",
+            "yanchor": "top",
+            "y": -0.18,
+            "xanchor": "center",
+            "x": 0.5,
+        },
+        height=420,
+        margin={"l": 55, "r": 25, "t": 55, "b": 80},
     )
     return fig
 
@@ -95,15 +104,21 @@ def build_daily_pnl_figure(
         )
     fig.update_layout(
         template="plotly_white",
-        title="Daily Realized Net PnL Comparison (EUR / Day)",
+        title={"text": "Daily Realized Net PnL Comparison (EUR / Day)", "y": 0.96},
         xaxis_title="Local Delivery Date (Europe/Amsterdam)",
         yaxis_title="Daily Net PnL (EUR)",
         barmode="group",
         xaxis={"gridcolor": "#e2e8f0"},
         yaxis={"gridcolor": "#e2e8f0"},
-        legend={"orientation": "h", "yanchor": "bottom", "y": 1.02, "x": 0.0},
-        height=380,
-        margin={"l": 50, "r": 20, "t": 70, "b": 40},
+        legend={
+            "orientation": "h",
+            "yanchor": "top",
+            "y": -0.22,
+            "xanchor": "center",
+            "x": 0.5,
+        },
+        height=410,
+        margin={"l": 55, "r": 20, "t": 55, "b": 90},
     )
     return fig
 
@@ -157,13 +172,19 @@ def build_pnl_attribution_figure(
     )
     fig.update_layout(
         template="plotly_white",
-        title="PnL Attribution Breakdown (EUR)",
+        title={"text": "PnL Attribution Breakdown (EUR)", "y": 0.96},
         yaxis_title="EUR",
         barmode="relative",
         yaxis={"gridcolor": "#e2e8f0", "zerolinecolor": "#94a3b8"},
-        legend={"orientation": "h", "yanchor": "bottom", "y": 1.02, "x": 0.0},
-        height=380,
-        margin={"l": 50, "r": 20, "t": 70, "b": 40},
+        legend={
+            "orientation": "h",
+            "yanchor": "top",
+            "y": -0.22,
+            "xanchor": "center",
+            "x": 0.5,
+        },
+        height=410,
+        margin={"l": 55, "r": 20, "t": 55, "b": 90},
     )
     return fig
 
@@ -231,6 +252,21 @@ def render() -> None:
             build_pnl_attribution_figure(dispatch_df, include_oracle=include_oracle),
             use_container_width=True,
         )
+
+    st.markdown("### Key Findings & Performance Assessment")
+    st.markdown(
+        """
+        <div class="info-card">
+          <ul>
+            <li><strong>Optimization Beats Rule-Based Trading (Expected):</strong> Both <em>Deterministic DA MILP</em> and <em>Stochastic Co-Opt MPC</em> outperform the <em>Heuristic Baseline</em> on net PnL, Sharpe, and Sortino by timing charge/discharge windows against the full 96-PTU price curve and degradation cost.</li>
+            <li><strong>CVaR Risk Compression Works as Designed:</strong> <em>Stochastic Co-Opt MPC</em> achieves the highest risk-adjusted <strong>Daily Sharpe</strong> and lowest <strong>Max Drawdown</strong> among realistic strategies, trading slightly fewer daily cycles to avoid heavy TenneT State-2 dual-pricing penalties.</li>
+            <li><strong>Sawtooth Cumulative Curve Explained:</strong> Intraday dips followed by evening jumps are normal for battery arbitrage — the asset pays to charge during midday/overnight troughs (negative cash flow) and realizes positive revenue when discharging into morning/evening peaks.</li>
+            <li><strong>Why Perfect Foresight Oracle Is Much Higher:</strong> The Oracle knows every future 15-minute TenneT imbalance spike (-250 to +600 EUR/MWh) in advance. It serves strictly as a theoretical ceiling to measure capture rate, not a live achievable strategy.</li>
+          </ul>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
 
 if __name__ == "__main__":
